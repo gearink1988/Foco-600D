@@ -5,6 +5,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
@@ -17,6 +18,16 @@ jobs:
         env:
           KEYSTORE_FILE: ${{ runner.temp }}/foco.p12
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-        run: if [ -f proyecto.zip ]; then unzip -o proyecto.zip -d p; else mkdir -p app/src/main/res/drawable-nodpi && cp icono.png app/src/main/res/drawable-nodpi/ && mkdir p && cp -r app *.gradle gradle.properties p/; fi && gradle -p p assembleDebug
+        run: |
+          echo "Archivos del repositorio:"; ls -la
+          ZIP=$(for f in proyecto*.zip; do [ -f "$f" ] && echo "$(git log -1 --format=%ct -- "$f") $f"; done | sort -n | tail -1 | cut -d' ' -f2-)
+          if [ -z "$ZIP" ]; then echo "::error::No encuentro ningun proyecto*.zip en la raiz"; exit 1; fi
+          echo "Compilando: $ZIP"
+          unzip -o "$ZIP" -d p
+          gradle -p p assembleDebug --stacktrace > log.txt 2>&1 || {
+            cat log.txt
+            grep -E "^e: |error:|What went wrong" -A3 log.txt | head -8 | while read -r l; do echo "::error::$l"; done
+            exit 1
+          }
       - uses: actions/upload-artifact@v4
         with: { name: foco600d, path: p/app/build/outputs/apk/debug/app-debug.apk }
